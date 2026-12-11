@@ -1,25 +1,39 @@
-from monitor import get_cpu_usage, get_memory_usage, get_disk_usage, get_network_usage
-from emailer import send_alert
+from datetime import datetime, timedelta
+from monitor import get_cpu_usage, get_memory_usage, get_disk_usage
 
-def check_alerts():
-    cpu_usage = get_cpu_usage()
-    if cpu_usage > 85:
-        print(f"WARNING: CPU usage is high at {cpu_usage}%")
-        send_alert("WARNING: CPU Alert", f"CPU usage is high at {cpu_usage}%")
+# Fixed-threshold warnings, printed only. Email is reserved for the
+# Human-on-Demand assessment, so a person is contacted only when needed.
+THRESHOLD = 85
+WARN_COOLDOWN = timedelta(minutes=30)
+_last_warning = {}
 
-    memory_usage = get_memory_usage()
-    if memory_usage['percent'] > 85:
-        print(f"WARNING: Memory usage is high at {memory_usage['percent']}%")
-        send_alert("WARNING: Memory Alert", f"Memory usage is high at {memory_usage['percent']}%")
 
-    disk_usage = get_disk_usage()
-    if disk_usage['percent'] > 85:
-        print(f"WARNING: Disk usage is high at {disk_usage['percent']}%")
-        send_alert("WARNING: Disk Alert", f"Disk usage is high at {disk_usage['percent']}%")
+def _warn(kind, text):
+    """Warn once per cooldown per metric, not on every reading."""
+    now = datetime.now()
+    last = _last_warning.get(kind)
+    if last is None or now - last > WARN_COOLDOWN:
+        print(f"WARNING: {text}")
+        _last_warning[kind] = now
 
-    network_usage = get_network_usage()
-    if network_usage['bytes_sent'] > 1000 or network_usage['bytes_recv'] > 5000:
-        print(f"WARNING: High network usage - Sent: {network_usage['bytes_sent']}MB | Received: {network_usage['bytes_recv']}MB")
+
+def check_alerts(metrics=None):
+    """Check the reading that was just taken. If none is passed (running this
+    file directly), take a fresh one."""
+    if metrics is None:
+        metrics = {
+            "cpu": get_cpu_usage(),
+            "memory_percent": get_memory_usage()['percent'],
+            "disk_percent": get_disk_usage()['percent'],
+        }
+
+    if metrics["cpu"] > THRESHOLD:
+        _warn("CPU", f"CPU usage is high at {metrics['cpu']}%")
+    if metrics["memory_percent"] > THRESHOLD:
+        _warn("Memory", f"Memory usage is high at {metrics['memory_percent']}%")
+    if metrics["disk_percent"] > THRESHOLD:
+        _warn("Disk", f"Disk usage is high at {metrics['disk_percent']}%")
+
 
 if __name__ == "__main__":
     check_alerts()
